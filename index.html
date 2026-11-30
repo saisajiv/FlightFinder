@@ -262,7 +262,8 @@ function renderLive(f, info, snap) {
   $('craft').textContent = (reg || type) ? (reg + (type ? ' · ' + type : '')) : '—';
   updateMap(f[0], f[1], f[4]);
   const snapTime = new Date(snap.updated).toLocaleTimeString();
-  $('updated').textContent = 'Position snapshot from ' + snapTime + ' (refreshes every 15 min) · aircraft last seen ' + timeAgo(f[6]) + ' · source: ' + (snap.source || 'live feed');
+  const seenAge = (f[6] == null) ? null : Math.max(0, Math.floor(Date.now() / 1000) - f[6]);
+  $('updated').textContent = 'Position snapshot from ' + snapTime + ' (refreshes every 15 min) · aircraft last seen ' + (seenAge == null ? 'unknown' : timeAgo(seenAge)) + ' · source: ' + (snap.source || 'live feed');
 }
 function renderNotFlying(info, snap) {
   $('flight-pill').className = 'pill none';
