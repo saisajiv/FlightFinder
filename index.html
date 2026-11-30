@@ -105,7 +105,7 @@
       <div class="stat"><div class="label">Heading</div><div class="value"><span id="heading">—</span>°</div></div>
       <div class="stat"><div class="label">Climbing / sinking</div><div class="value"><span id="vspeed">—</span> <span class="unit">ft/min</span></div></div>
       <div class="stat"><div class="label">Position</div><div class="value" style="font-size:15px"><span id="pos">—</span></div></div>
-      <div class="stat"><div class="label">Last seen</div><div class="value" style="font-size:15px"><span id="seen">—</span></div></div>
+      <div class="stat"><div class="label">Aircraft</div><div class="value" style="font-size:15px"><span id="craft">—</span></div></div>
     </div>
     <div id="map" style="display:none"></div>
     <p class="updated" id="updated"></p>
@@ -117,16 +117,25 @@
   </div>
 </main>
 <footer>
-  Live positions come from the <a href="https://opensky-network.org/" target="_blank" rel="noopener">OpenSky Network</a> — free, no sign-in.
-  A plane only shows on the map while it is in the air. For schedules, gates and delays, use the links above.
+  Live positions come from a snapshot this repo refreshes every 15 minutes
+  (sources: <a href="https://opensky-network.org/" target="_blank" rel="noopener">OpenSky Network</a> and
+  <a href="https://api.adsb.lol/" target="_blank" rel="noopener">adsb.lol</a> — both free, no sign-in).
+  A plane only shows while it is in the air and inside receiver coverage, so long flights over the ocean
+  may not appear. For schedules, gates and delays, use the links above.
   Map: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
 </footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const IATA_TO_ICAO = {SQ:'SIA',TR:'TGW','3K':'JSA',MI:'SLK',UA:'UAL',AA:'AAL',DL:'DAL',BA:'BAW',LH:'DLH',AF:'AFR',KL:'KLM',EK:'UAE',QR:'QTR',EY:'ETD',CX:'CPA',TG:'THA',MH:'MAS',NH:'ANA',JL:'JAL',KE:'KAL',OZ:'AAR',CA:'CCA',MU:'CES',CZ:'CSN',HU:'CHH',BR:'EVA',CI:'CAL',PR:'PAL',GA:'GIA',QF:'QFA',NZ:'ANZ',AI:'AIC','6E':'IGO',UK:'VTI',AK:'AXM',D7:'XAX',OD:'MXD',WY:'OMA',SV:'SVA',LY:'ELY',LX:'SWR',OS:'AUA',SN:'BEL',AY:'FIN',SK:'SAS',TP:'TAP',IB:'IBE',VY:'VLG',FR:'RYR',U2:'EZY',W6:'WZZ',SU:'AFL',TK:'THY',MS:'MSR',AT:'RAM',ET:'ETH',KQ:'KQA',SA:'SAA',LA:'LAN',AV:'AVA',CM:'CMP',AR:'ARG',AM:'AMX',AS:'ASA',B6:'JBU',WN:'SWA',NK:'NKS',F9:'FFT',G4:'AAY',HA:'HAL',VS:'VIR',EI:'EIN',DY:'NAX',FI:'ICE',LO:'LOT',OK:'CSA',BT:'BTI',A3:'AEE',AZ:'ITY'};
-const POLL_MS = 30000;
+// Snapshot published by this repo's GitHub Action to the `data` branch.
+// Format: {updated: epoch ms, source: 'opensky'|'adsb'|'none',
+//          flights: {CALLSIGN: [lat, lon, alt_ft, gs_kt, track, vs_fpm, seen_pos_s, reg, type]}}
+const SNAPSHOT_URL = 'https://raw.githubusercontent.com/saisajiv/FlightFinder/data/data/live.json';
+const SNAPSHOT_CACHE_MS = 120000;
+const POLL_MS = 60000;
 let map = null, marker = null, trailLine = null, trail = [];
 let pollTimer = null, current = null;
+let snapCache = null, snapCacheAt = 0;
 
 const $ = id => document.getElementById(id);
 const codeInput = $('code'), dateInput = $('date');
@@ -142,8 +151,8 @@ function normalizeCode(raw) {
   return { display: airline + ' ' + num + suffix, compact: airline + num + suffix, callsign: icao + num + suffix };
 }
 function fmt(n, d) { return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(d === undefined ? 0 : d); }
-function timeAgo(ts) {
-  const s = Math.max(0, Math.round(Date.now() / 1000 - ts));
+function timeAgo(s) {
+  s = Math.max(0, Math.round(s || 0));
   if (s < 5) return 'just now';
   if (s < 60) return s + 's ago';
   return Math.floor(s / 60) + 'm ' + (s % 60) + 's ago';
@@ -216,57 +225,60 @@ function renderRecent() {
     $('recent-chips').innerHTML = r.map(c => '<button data-code="' + c + '">' + c + '</button>').join('');
   } catch (e) {}
 }
-async function fetchState(callsign) {
-  const res = await fetch('https://opensky-network.org/api/states/all', { headers: { 'Accept': 'application/json' } });
-  if (!res.ok) throw new Error('opensky ' + res.status);
+async function fetchSnapshot() {
+  if (snapCache && (Date.now() - snapCacheAt) < SNAPSHOT_CACHE_MS) return snapCache;
+  const res = await fetch(SNAPSHOT_URL, { headers: { 'Accept': 'application/json' } });
+  if (!res.ok) throw new Error('snapshot ' + res.status);
   const data = await res.json();
-  const states = data.states || [];
-  let best = null;
-  for (const s of states) {
-    const cs = (s[1] || '').trim().toUpperCase();
-    if (cs === callsign) {
-      if (!best || (s[4] || 0) > (best[4] || 0)) best = s;
-    }
-  }
-  return best;
+  snapCache = data; snapCacheAt = Date.now();
+  return data;
 }
-function renderLive(s, info) {
-  const onGround = !!s[8];
-  const altFt = s[7] === null ? null : s[7] * 3.28084;
-  const speedKt = s[9] === null ? null : s[9] * 1.94384;
-  const vsFpm = s[11] === null ? null : s[11] * 196.85;
+function renderLive(f, info, snap) {
+  // f = [lat, lon, alt_ft, gs_kt, track, vs_fpm, seen_pos_s, reg, type]
+  const altFt = f[2], speedKt = f[3], vsFpm = f[5];
+  const onGround = (altFt === null || altFt === 0) && (speedKt !== null && speedKt < 80);
   $('flight-pill').className = 'pill ' + (onGround ? 'ground' : 'live');
   $('flight-pill').textContent = onGround ? 'On the ground' : 'En route — live';
   $('flight-note').textContent = onGround
-    ? info.display + ' is on the ground right now (taxiing or parked). Live position below — it will show as en route once it takes off.'
-    : info.display + ' is in the air right now. Live position updates every 30 seconds.';
+    ? info.display + ' is on the ground right now (taxiing or parked). Last known position below.'
+    : info.display + ' is in the air right now. Position refreshes as the snapshot updates.';
   $('live-grid').style.display = 'grid';
   $('alt').textContent = fmt(altFt);
   $('speed').textContent = fmt(speedKt);
-  $('heading').textContent = fmt(s[10]);
+  $('heading').textContent = fmt(f[4]);
   $('vspeed').textContent = (vsFpm === null ? '—' : (vsFpm > 0 ? '+' : '') + fmt(vsFpm));
-  $('pos').textContent = (s[6] === null || s[5] === null) ? '—' : fmt(s[6], 2) + ', ' + fmt(s[5], 2);
-  $('seen').textContent = timeAgo(s[4] || 0);
-  updateMap(s[6], s[5], s[10]);
-  $('updated').textContent = 'Live data: OpenSky Network · auto-refreshes every 30s while tracking · ' + new Date().toLocaleTimeString();
+  $('pos').textContent = fmt(f[0], 2) + ', ' + fmt(f[1], 2);
+  const reg = f[7] || '', type = f[8] || '';
+  $('craft').textContent = (reg || type) ? (reg + (type ? ' · ' + type : '')) : '—';
+  updateMap(f[0], f[1], f[4]);
+  const snapTime = new Date(snap.updated).toLocaleTimeString();
+  $('updated').textContent = 'Position snapshot from ' + snapTime + ' (refreshes every 15 min) · aircraft last seen ' + timeAgo(f[6]) + ' · source: ' + (snap.source || 'live feed');
 }
-function renderNotFlying(info) {
+function renderNotFlying(info, snap) {
   $('flight-pill').className = 'pill none';
   $('flight-pill').textContent = 'Not in the air right now';
-  $('flight-note').textContent = info.display + ' is not showing as airborne at the moment — it may not have departed yet, already landed, or not be flying today. Check the full status below for its schedule.';
+  $('flight-note').textContent = info.display + ' is not in the latest position snapshot — it may not have departed yet, already landed, be over the ocean outside receiver coverage, or not be flying today. Check the full status below for its schedule.';
   $('live-grid').style.display = 'none';
   $('map').style.display = 'none';
   resetMap();
-  $('updated').textContent = 'Checked ' + new Date().toLocaleTimeString() + ' · Live data: OpenSky Network';
+  const snapTime = snap ? new Date(snap.updated).toLocaleTimeString() : '—';
+  $('updated').textContent = 'Checked against the snapshot from ' + snapTime + ' · ' + (snap ? (Object.keys(snap.flights || {}).length + ' aircraft tracked') : '');
 }
 function renderError(info, msg) {
   $('flight-pill').className = 'pill error';
   $('flight-pill').textContent = 'Live data busy';
-  $('flight-note').textContent = 'Could not reach the live position feed (' + msg + '). The full status links below still work — try the live map again in a bit.';
+  $('flight-note').textContent = 'Could not reach the live position snapshot (' + msg + '). The full status links below still work — try the live map again in a bit.';
   $('live-grid').style.display = 'none';
   $('map').style.display = 'none';
   resetMap();
   $('updated').textContent = 'Checked ' + new Date().toLocaleTimeString();
+}
+async function lookup(info) {
+  const snap = await fetchSnapshot();
+  const f = (snap.flights || {})[info.callsign] || null;
+  if (!current || current.callsign !== info.callsign) return;
+  if (f) renderLive(f, info, snap);
+  else renderNotFlying(info, snap);
 }
 async function doSearch() {
   const raw = codeInput.value.trim();
@@ -283,17 +295,14 @@ async function doSearch() {
   $('flight-code').textContent = info.display;
   $('flight-pill').className = 'pill none';
   $('flight-pill').textContent = 'Searching…';
-  $('flight-note').textContent = 'Looking for ' + info.display + ' in the sky right now…';
+  $('flight-note').textContent = 'Looking for ' + info.display + ' in the latest position snapshot…';
   $('live-grid').style.display = 'none';
   $('map').style.display = 'none';
   resetMap();
   showLinks(info);
   saveRecent(info.compact);
   try {
-    const s = await fetchState(info.callsign);
-    if (!current || current.callsign !== info.callsign) return;
-    if (s) renderLive(s, info);
-    else renderNotFlying(info);
+    await lookup(info);
   } catch (e) {
     if (!current || current.callsign !== info.callsign) return;
     renderError(info, e.message);
@@ -301,10 +310,7 @@ async function doSearch() {
   }
   pollTimer = setInterval(async () => {
     if (!current) return;
-    try {
-      const s = await fetchState(current.callsign);
-      if (s) renderLive(s, current);
-    } catch (e) {}
+    try { snapCache = null; await lookup(current); } catch (e) {}
   }, POLL_MS);
 }
 $('go').addEventListener('click', doSearch);
