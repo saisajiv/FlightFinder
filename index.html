@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlightFinder — Track any flight</title>
+<meta name="description" content="Type a flight code like SQ321 and see the plane live on a map, plus links to its full status, schedule and gate.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://saisajiv.github.io/FlightFinder/">
+<meta property="og:title" content="FlightFinder — Track any flight">
+<meta property="og:description" content="Type a flight code like SQ321 and see the plane live on a map, plus links to its full status, schedule and gate.">
+<meta property="og:image" content="https://saisajiv.github.io/FlightFinder/logo.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="FlightFinder — Track any flight">
+<meta name="twitter:description" content="Type a flight code like SQ321 and see the plane live on a map.">
+<meta name="twitter:image" content="https://saisajiv.github.io/FlightFinder/logo.png">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="/FlightFinder/manifest.json">
+<link rel="apple-touch-icon" href="/FlightFinder/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FlightFinder">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background: #0b1220; color: #e2e8f0; min-height: 100vh; }
+  header { text-align: center; padding: 34px 16px 8px; }
+  header .plane-logo { font-size: 44px; line-height: 1; }
+  h1 { font-size: 34px; letter-spacing: 1px; margin-top: 6px; }
+  h1 span { color: #38bdf8; }
+  .tagline { color: #94a3b8; margin-top: 6px; font-size: 16px; }
+  main { max-width: 760px; margin: 0 auto; padding: 18px 16px 40px; }
+  .card { background: #111a2e; border: 1px solid #1e293b; border-radius: 16px; padding: 20px; margin-top: 16px; }
+  .search-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  input[type="text"] { flex: 1 1 200px; font-size: 20px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; background: #0b1220; color: #fff; border: 2px solid #1e293b; border-radius: 12px; padding: 14px 16px; outline: none; }
+  input[type="text"]:focus { border-color: #38bdf8; }
+  input[type="date"] { font-size: 16px; background: #0b1220; color: #e2e8f0; border: 2px solid #1e293b; border-radius: 12px; padding: 12px 10px; outline: none; color-scheme: dark; }
+  button.search { font-size: 18px; font-weight: 700; background: #38bdf8; color: #082f49; border: none; border-radius: 12px; padding: 14px 26px; cursor: pointer; }
+  button.search:active { transform: scale(0.97); }
+  .chips { margin-top: 14px; font-size: 14px; color: #94a3b8; }
+  .chips button { background: #1e293b; color: #bae6fd; border: 1px solid #334155; border-radius: 999px; padding: 6px 14px; margin: 4px 4px 0 0; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .chips button:hover { border-color: #38bdf8; }
+  #status { display: none; }
+  .status-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .status-head h2 { font-size: 26px; letter-spacing: 1px; }
+  .pill { font-size: 13px; font-weight: 700; padding: 5px 12px; border-radius: 999px; }
+  .pill.live { background: #14532d; color: #4ade80; }
+  .pill.ground { background: #713f12; color: #fbbf24; }
+  .pill.none { background: #334155; color: #cbd5e1; }
+  .pill.error { background: #7f1d1d; color: #fca5a5; }
+  .status-note { color: #94a3b8; margin-top: 8px; font-size: 15px; line-height: 1.5; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; }
+  .stat { background: #0b1220; border: 1px solid #1e293b; border-radius: 12px; padding: 12px; }
+  .stat .label { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+  .stat .value { font-size: 20px; font-weight: 700; margin-top: 4px; }
+  .stat .unit { font-size: 13px; color: #94a3b8; font-weight: 400; }
+  #map { height: 340px; border-radius: 12px; margin-top: 16px; border: 1px solid #1e293b; z-index: 1; }
+  .links { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+  .links a { display: flex; justify-content: space-between; align-items: center; background: #0b1220; border: 1px solid #1e293b; border-radius: 12px; padding: 14px 16px; color: #e2e8f0; text-decoration: none; font-weight: 600; }
+  .links a:hover { border-color: #38bdf8; }
+  .links a .arrow { color: #38bdf8; }
+  .links a small { display: block; color: #94a3b8; font-weight: 400; font-size: 13px; margin-top: 2px; }
+  .updated { font-size: 13px; color: #64748b; margin-top: 12px; }
+  footer { text-align: center; color: #64748b; font-size: 13px; line-height: 1.6; padding: 0 16px 30px; max-width: 760px; margin: 0 auto; }
+  footer a { color: #38bdf8; }
+  @media (max-width: 560px) { .grid { grid-template-columns: repeat(2, 1fr); } h1 { font-size: 28px; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="plane-logo">✈️</div>
+  <h1>FLIGHT<span>FINDER</span></h1>
+  <p class="tagline">Type a flight code. See it fly.</p>
+</header>
+<main>
+  <div class="card">
+    <div class="search-row">
+      <input type="text" id="code" placeholder="e.g. SQ 321" autocomplete="off" spellcheck="false">
+      <input type="date" id="date" title="Flight date (for the status links)">
+      <button class="search" id="go">Search</button>
+    </div>
+    <div class="chips">Try one:
+      <button data-code="SQ321">SQ321</button>
+      <button data-code="SQ318">SQ318</button>
+      <button data-code="EK352">EK352</button>
+      <button data-code="BA11">BA11</button>
+      <button data-code="UA1">UA1</button>
+    </div>
+    <div class="chips" id="recent" style="display:none">Recent:
+      <span id="recent-chips"></span>
+    </div>
+  </div>
+
+  <div class="card" id="status">
+    <div class="status-head">
+      <h2 id="flight-code">—</h2>
+      <span class="pill none" id="flight-pill">—</span>
+    </div>
+    <p class="status-note" id="flight-note"></p>
+    <div class="grid" id="live-grid" style="display:none">
+      <div class="stat"><div class="label">Altitude</div><div class="value"><span id="alt">—</span> <span class="unit">ft</span></div></div>
+      <div class="stat"><div class="label">Ground speed</div><div class="value"><span id="speed">—</span> <span class="unit">knots</span></div></div>
+      <div class="stat"><div class="label">Heading</div><div class="value"><span id="heading">—</span>°</div></div>
+      <div class="stat"><div class="label">Climbing / sinking</div><div class="value"><span id="vspeed">—</span> <span class="unit">ft/min</span></div></div>
+      <div class="stat"><div class="label">Position</div><div class="value" style="font-size:15px"><span id="pos">—</span></div></div>
+      <div class="stat"><div class="label">Aircraft</div><div class="value" style="font-size:15px"><span id="craft">—</span></div></div>
+    </div>
+    <div id="map" style="display:none"></div>
+    <p class="updated" id="updated"></p>
+  </div>
+
+  <div class="card" id="links-card" style="display:none">
+    <h2 style="font-size:19px; margin-bottom:12px">Full status, schedule &amp; gate</h2>
+    <div class="links" id="links"></div>
+  </div>
+</main>
+<footer>
+  Live positions come from a snapshot this repo refreshes every 15 minutes
+  (sources: <a href="https://opensky-network.org/" target="_blank" rel="noopener">OpenSky Network</a> and
+  <a href="https://api.adsb.lol/" target="_blank" rel="noopener">adsb.lol</a> — both free, no sign-in).
+  A plane only shows while it is in the air and inside receiver coverage, so long flights over the ocean
+  may not appear. For schedules, gates and delays, use the links above.
+  Map: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
+</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const IATA_TO_ICAO = {SQ:'SIA',TR:'TGW','3K':'JSA',MI:'SLK',UA:'UAL',AA:'AAL',DL:'DAL',BA:'BAW',LH:'DLH',AF:'AFR',KL:'KLM',EK:'UAE',QR:'QTR',EY:'ETD',CX:'CPA',TG:'THA',MH:'MAS',NH:'ANA',JL:'JAL',KE:'KAL',OZ:'AAR',CA:'CCA',MU:'CES',CZ:'CSN',HU:'CHH',BR:'EVA',CI:'CAL',PR:'PAL',GA:'GIA',QF:'QFA',NZ:'ANZ',AI:'AIC','6E':'IGO',UK:'VTI',AK:'AXM',D7:'XAX',OD:'MXD',WY:'OMA',SV:'SVA',LY:'ELY',LX:'SWR',OS:'AUA',SN:'BEL',AY:'FIN',SK:'SAS',TP:'TAP',IB:'IBE',VY:'VLG',FR:'RYR',U2:'EZY',W6:'WZZ',SU:'AFL',TK:'THY',MS:'MSR',AT:'RAM',ET:'ETH',KQ:'KQA',SA:'SAA',LA:'LAN',AV:'AVA',CM:'CMP',AR:'ARG',AM:'AMX',AS:'ASA',B6:'JBU',WN:'SWA',NK:'NKS',F9:'FFT',G4:'AAY',HA:'HAL',VS:'VIR',EI:'EIN',DY:'NAX',FI:'ICE',LO:'LOT',OK:'CSA',BT:'BTI',A3:'AEE',AZ:'ITY'};
+// Snapshot published by this repo's GitHub Action to the `data` branch.
+// Format: {updated: epoch ms, source: 'opensky'|'adsb'|'none',
+//          flights: {CALLSIGN: [lat, lon, alt_ft, gs_kt, track, vs_fpm, seen_pos_s, reg, type]}}
+const SNAPSHOT_URL = 'https://raw.githubusercontent.com/saisajiv/FlightFinder/data/data/live.json';
+const SNAPSHOT_CACHE_MS = 120000;
+const POLL_MS = 60000;
+let map = null, marker = null, trailLine = null, trail = [];
+let pollTimer = null, current = null;
+let snapCache = null, snapCacheAt = 0;
+
+const $ = id => document.getElementById(id);
+const codeInput = $('code'), dateInput = $('date');
+dateInput.valueAsDate = new Date();
+
+function normalizeCode(raw) {
+  const c = raw.toUpperCase().replace(/[\s\-]/g, '');
+  const m = c.match(/^([A-Z0-9]{2,3})(\d{1,4})([A-Z]?)$/);
+  if (!m) return null;
+  const airline = m[1], num = m[2], suffix = m[3] || '';
+  let icao = airline;
+  if (airline.length === 2) icao = IATA_TO_ICAO[airline] || airline;
+  return { display: airline + ' ' + num + suffix, compact: airline + num + suffix, callsign: icao + num + suffix };
+}
+function fmt(n, d) { return (n === null || n === undefined || isNaN(n)) ? '—' : n.toFixed(d === undefined ? 0 : d); }
+function timeAgo(s) {
+  s = Math.max(0, Math.round(s || 0));
+  if (s < 5) return 'just now';
+  if (s < 60) return s + 's ago';
+  return Math.floor(s / 60) + 'm ' + (s % 60) + 's ago';
+}
+function planeIcon(heading) {
+  const h = (heading === null || heading === undefined || isNaN(heading)) ? 0 : heading;
+  return L.divIcon({
+    className: '',
+    html: '<div style="transform: rotate(' + h + 'deg); width:34px; height:34px;">' +
+      '<svg width="34" height="34" viewBox="0 0 24 24"><path d="M21.5 15.5v-2l-8-5V3.25a1.25 1.25 0 0 0-2.5 0v5.25l-8 5v2l8-2.5v5.75l-2 1.5V21.5l3.5-1 3.5 1v-1.25l-2-1.5V13l8 2.5z" fill="#38bdf8" stroke="#082f49" stroke-width="0.6"/></svg></div>',
+    iconSize: [34, 34], iconAnchor: [17, 17]
+  });
+}
+function ensureMap(lat, lon) {
+  if (map) return;
+  map = L.map('map').setView([lat, lon], 5);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 12, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  trailLine = L.polyline([], { color: '#38bdf8', weight: 3 }).addTo(map);
+}
+function updateMap(lat, lon, heading) {
+  if (lat === null || lon === null) return;
+  ensureMap(lat, lon);
+  $('map').style.display = 'block';
+  setTimeout(() => map.invalidateSize(), 50);
+  if (!marker) {
+    marker = L.marker([lat, lon], { icon: planeIcon(heading) }).addTo(map);
+    map.setView([lat, lon], 6);
+  } else {
+    marker.setLatLng([lat, lon]);
+    marker.setIcon(planeIcon(heading));
+  }
+  trail.push([lat, lon]);
+  if (trail.length > 60) trail.shift();
+  trailLine.setLatLngs(trail);
+}
+function resetMap() {
+  trail = [];
+  if (trailLine) trailLine.setLatLngs([]);
+  if (marker) { map.removeLayer(marker); marker = null; }
+}
+function showLinks(info) {
+  const d = dateInput.value;
+  const dateStr = d ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const q = info.compact + ' flight status' + (dateStr ? ' ' + dateStr : '');
+  const items = [
+    ['FlightAware', 'Live status, times, delays &amp; track', 'https://flightaware.com/live/flight/' + info.compact],
+    ['Flightradar24', 'Live map, aircraft &amp; route', 'https://www.flightradar24.com/data/flights/' + info.compact.toLowerCase()],
+    ['Google', 'Flight status' + (dateStr ? ' — ' + dateStr : ''), 'https://www.google.com/search?q=' + encodeURIComponent(q)]
+  ];
+  $('links').innerHTML = items.map(x =>
+    '<a href="' + x[2] + '" target="_blank" rel="noopener"><span>' + x[0] + '<small>' + x[1] + '</small></span><span class="arrow">›</span></a>'
+  ).join('');
+  $('links-card').style.display = 'block';
+}
+function saveRecent(code) {
+  try {
+    let r = JSON.parse(localStorage.getItem('ff_recent') || '[]');
+    r = [code].concat(r.filter(x => x !== code)).slice(0, 5);
+    localStorage.setItem('ff_recent', JSON.stringify(r));
+    renderRecent();
+  } catch (e) {}
+}
+function renderRecent() {
+  try {
+    const r = JSON.parse(localStorage.getItem('ff_recent') || '[]');
+    if (!r.length) { $('recent').style.display = 'none'; return; }
+    $('recent').style.display = 'block';
+    $('recent-chips').innerHTML = r.map(c => '<button data-code="' + c + '">' + c + '</button>').join('');
+  } catch (e) {}
+}
+async function fetchSnapshot() {
+  if (snapCache && (Date.now() - snapCacheAt) < SNAPSHOT_CACHE_MS) return snapCache;
+  const res = await fetch(SNAPSHOT_URL, { headers: { 'Accept': 'application/json' } });
+  if (!res.ok) throw new Error('snapshot ' + res.status);
+  const data = await res.json();
+  snapCache = data; snapCacheAt = Date.now();
+  return data;
+}
+function renderLive(f, info, snap) {
+  // f = [lat, lon, alt_ft, gs_kt, track, vs_fpm, seen_pos_s, reg, type]
+  const altFt = f[2], speedKt = f[3], vsFpm = f[5];
+  const onGround = (altFt === null || altFt === 0) && (speedKt !== null && speedKt < 80);
+  $('flight-pill').className = 'pill ' + (onGround ? 'ground' : 'live');
+  $('flight-pill').textContent = onGround ? 'On the ground' : 'En route — live';
+  $('flight-note').textContent = onGround
+    ? info.display + ' is on the ground right now (taxiing or parked). Last known position below.'
+    : info.display + ' is in the air right now. Position refreshes as the snapshot updates.';
+  $('live-grid').style.display = 'grid';
+  $('alt').textContent = fmt(altFt);
+  $('speed').textContent = fmt(speedKt);
+  $('heading').textContent = fmt(f[4]);
+  $('vspeed').textContent = (vsFpm === null ? '—' : (vsFpm > 0 ? '+' : '') + fmt(vsFpm));
+  $('pos').textContent = fmt(f[0], 2) + ', ' + fmt(f[1], 2);
+  const reg = f[7] || '', type = f[8] || '';
+  $('craft').textContent = (reg || type) ? (reg + (type ? ' · ' + type : '')) : '—';
+  updateMap(f[0], f[1], f[4]);
+  const snapTime = new Date(snap.updated).toLocaleTimeString();
+  $('updated').textContent = 'Position snapshot from ' + snapTime + ' (refreshes every 15 min) · aircraft last seen ' + timeAgo(f[6]) + ' · source: ' + (snap.source || 'live feed');
+}
+function renderNotFlying(info, snap) {
+  $('flight-pill').className = 'pill none';
+  $('flight-pill').textContent = 'Not in the air right now';
+  $('flight-note').textContent = info.display + ' is not in the latest position snapshot — it may not have departed yet, already landed, be over the ocean outside receiver coverage, or not be flying today. Check the full status below for its schedule.';
+  $('live-grid').style.display = 'none';
+  $('map').style.display = 'none';
+  resetMap();
+  const snapTime = snap ? new Date(snap.updated).toLocaleTimeString() : '—';
+  $('updated').textContent = 'Checked against the snapshot from ' + snapTime + ' · ' + (snap ? (Object.keys(snap.flights || {}).length + ' aircraft tracked') : '');
+}
+function renderError(info, msg) {
+  $('flight-pill').className = 'pill error';
+  $('flight-pill').textContent = 'Live data busy';
+  $('flight-note').textContent = 'Could not reach the live position snapshot (' + msg + '). The full status links below still work — try the live map again in a bit.';
+  $('live-grid').style.display = 'none';
+  $('map').style.display = 'none';
+  resetMap();
+  $('updated').textContent = 'Checked ' + new Date().toLocaleTimeString();
+}
+async function lookup(info) {
+  const snap = await fetchSnapshot();
+  const f = (snap.flights || {})[info.callsign] || null;
+  if (!current || current.callsign !== info.callsign) return;
+  if (f) renderLive(f, info, snap);
+  else renderNotFlying(info, snap);
+}
+async function doSearch() {
+  const raw = codeInput.value.trim();
+  const info = normalizeCode(raw);
+  if (!info) {
+    alert('Enter a flight code like SQ321 or SQ 124.');
+    codeInput.focus();
+    return;
+  }
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  current = info;
+  codeInput.value = info.compact;
+  $('status').style.display = 'block';
+  $('flight-code').textContent = info.display;
+  $('flight-pill').className = 'pill none';
+  $('flight-pill').textContent = 'Searching…';
+  $('flight-note').textContent = 'Looking for ' + info.display + ' in the latest position snapshot…';
+  $('live-grid').style.display = 'none';
+  $('map').style.display = 'none';
+  resetMap();
+  showLinks(info);
+  saveRecent(info.compact);
+  try {
+    await lookup(info);
+  } catch (e) {
+    if (!current || current.callsign !== info.callsign) return;
+    renderError(info, e.message);
+    return;
+  }
+  pollTimer = setInterval(async () => {
+    if (!current) return;
+    try { snapCache = null; await lookup(current); } catch (e) {}
+  }, POLL_MS);
+}
+$('go').addEventListener('click', doSearch);
+codeInput.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-code]');
+  if (b) { codeInput.value = b.getAttribute('data-code'); doSearch(); }
+});
+renderRecent();
+</script>
+</body>
+</html>
