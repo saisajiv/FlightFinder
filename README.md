@@ -28,4 +28,3 @@ Live at: https://saisajiv.github.io/FlightFinder/
 - `.github/workflows/live-snapshot.yml` — the snapshot job
 - `logo.png`, `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`, `manifest.json` — share preview + Add to Home Screen
 
-Built by Muse for Saisajiv.
